@@ -1,17 +1,31 @@
-<h2>Rectangle Creator</h2>
-<p>Count: <input id="count" type="number" value="2"></p>
-<button id="create">Create</button>
+<h2>Copywriter AI</h2>
+<p>
+  Organization:
+  <select id="orgSelect">
+    <option value="phonepe">PhonePe</option>
+    <option value="indus">Indus</option>
+  </select>
+</p>
+<div id="status" style="color: #c33; margin-bottom: 8px;"></div>
+<button id="create">Generate</button>
 <button id="cancel">Cancel</button>
 <script>
+const statusEl = document.getElementById('status');
+const orgSelect = document.getElementById('orgSelect');
 
 document.getElementById('create').onclick = () => {
-  const textbox = document.getElementById('count');
-  const count = parseInt(textbox.value, 10);
-  parent.postMessage({ pluginMessage: { type: 'create-shapes', count } }, '*')
-}
+  statusEl.textContent = '';
+  parent.postMessage({ pluginMessage: { type: 'create-shapes', org: orgSelect.value } }, '*');
+};
 
 document.getElementById('cancel').onclick = () => {
-  parent.postMessage({ pluginMessage: { type: 'cancel' } }, '*')
-}
+  parent.postMessage({ pluginMessage: { type: 'cancel' } }, '*');
+};
 
+window.onmessage = (event) => {
+  const message = event.data.pluginMessage;
+  if (message?.type === 'notify') {
+    statusEl.textContent = message.message;
+  }
+};
 </script>

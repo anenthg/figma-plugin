@@ -1,6 +1,6 @@
 {
   "name": "Copywriter AI",
-  "id": "1575070678928645733",
+  "id": "1575133066661074813",
   "api": "1.0.0",
   "main": "code.js",
   "capabilities": [],
@@ -12,7 +12,7 @@
   "ui": "ui.html",
   "networkAccess": {
     "allowedDomains": [
-      "none"
+      "https://api.openai.com"
     ]
   }
 }
