@@ -35,7 +35,7 @@ type SaveApiKeyMessage = {
 type PluginMessage = CreateShapesMessage | CancelMessage | GetTextLayersMessage | RequestApiKeyMessage | SaveApiKeyMessage;
 
 const CLONE_COUNT: number = 2;
-const OPENAI_API_KEY = '';
+let OPENAI_API_KEY = '';
 const OPENAI_COMPLETIONS_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
 
