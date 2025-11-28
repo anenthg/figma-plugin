@@ -1,31 +1,145 @@
 <h2>Copywriter AI</h2>
-<p>
-  Organization:
-  <select id="orgSelect">
-    <option value="phonepe">PhonePe</option>
-    <option value="indus">Indus</option>
-  </select>
-</p>
-<div id="status" style="color: #c33; margin-bottom: 8px;"></div>
-<button id="create">Generate</button>
-<button id="cancel">Cancel</button>
+
+<div id="tabs" style="display: flex; border-bottom: 1px solid #ccc; margin-bottom: 16px;">
+  <button id="generateTab" class="tab-button active" style="padding: 8px 16px; border: none; background: none; cursor: pointer; border-bottom: 2px solid #0066cc; color: #0066cc; font-weight: 500;">Generate</button>
+  <button id="textLayersTab" class="tab-button" style="padding: 8px 16px; border: none; background: none; cursor: pointer; border-bottom: 2px solid transparent; color: #666;">Text Layers</button>
+</div>
+
+<!-- Generate Tab -->
+<div id="generateTabContent" class="tab-content" style="display: block;">
+  <p>
+    Organization:
+    <select id="orgSelect">
+      <option value="phonepe">PhonePe</option>
+      <option value="indus">Indus</option>
+    </select>
+  </p>
+  <p style="margin-top:8px;">
+    <label for="openaiKeyInput" style="display:block; font-size:12px; margin-bottom:4px;">OpenAI API Key</label>
+    <input id="openaiKeyInput" type="password" placeholder="sk-..." style="width:100%; box-sizing:border-box; padding:6px; font-size:13px;" />
+  </p>
+  <div id="status" style="color: #c33; margin-bottom: 8px;"></div>
+  <button id="create">Generate</button>
+  <button id="cancel">Cancel</button>
+</div>
+
+<!-- Text Layers Tab -->
+<div id="textLayersTabContent" class="tab-content" style="display: none;">
+  <div id="textLayersStatus" style="color: #c33; margin-bottom: 8px;"></div>
+  <div id="textLayersList" style="margin-top: 12px;"></div>
+</div>
+
 <script>
 const statusEl = document.getElementById('status');
 const orgSelect = document.getElementById('orgSelect');
+const openaiKeyInput = document.getElementById('openaiKeyInput');
+const generateTab = document.getElementById('generateTab');
+const textLayersTab = document.getElementById('textLayersTab');
+const generateTabContent = document.getElementById('generateTabContent');
+const textLayersTabContent = document.getElementById('textLayersTabContent');
+const textLayersStatusEl = document.getElementById('textLayersStatus');
+const textLayersListEl = document.getElementById('textLayersList');
+
+// Tab switching logic
+function switchTab(tabName) {
+  if (tabName === 'generate') {
+    generateTabContent.style.display = 'block';
+    textLayersTabContent.style.display = 'none';
+    generateTab.style.borderBottom = '2px solid #0066cc';
+    generateTab.style.color = '#0066cc';
+    textLayersTab.style.borderBottom = '2px solid transparent';
+    textLayersTab.style.color = '#666';
+  } else if (tabName === 'textLayers') {
+    generateTabContent.style.display = 'none';
+    textLayersTabContent.style.display = 'block';
+    generateTab.style.borderBottom = '2px solid transparent';
+    generateTab.style.color = '#666';
+    textLayersTab.style.borderBottom = '2px solid #0066cc';
+    textLayersTab.style.color = '#0066cc';
+  }
+}
+
+generateTab.onclick = () => switchTab('generate');
+textLayersTab.onclick = () => {
+  switchTab('textLayers');
+  // Automatically fetch text layers when the tab is opened
+  textLayersStatusEl.textContent = '';
+  textLayersListEl.innerHTML = '';
+  parent.postMessage({ pluginMessage: { type: 'get-text-layers' } }, '*');
+};
+
+// Generate functionality
+// Request saved API key from plugin (localStorage is disabled inside data: URLs)
+if (openaiKeyInput) {
+  // Ask the plugin for any saved API key on load
+  parent.postMessage({ pluginMessage: { type: 'request-api-key' } }, '*');
+
+  // When user types, send the key to the plugin to persist in figma.clientStorage
+  openaiKeyInput.addEventListener('input', () => {
+    try {
+      parent.postMessage({ pluginMessage: { type: 'save-api-key', apiKey: openaiKeyInput.value } }, '*');
+    } catch (e) {
+      console.log('Error sending API key to plugin for saving', e);
+    }
+  });
+}
 
 document.getElementById('create').onclick = () => {
   statusEl.textContent = '';
-  parent.postMessage({ pluginMessage: { type: 'create-shapes', org: orgSelect.value } }, '*');
+  const apiKey = openaiKeyInput ? openaiKeyInput.value : '';
+  parent.postMessage({ pluginMessage: { type: 'create-shapes', org: orgSelect.value, apiKey } }, '*');
 };
 
 document.getElementById('cancel').onclick = () => {
   parent.postMessage({ pluginMessage: { type: 'cancel' } }, '*');
 };
 
+// Text Layers are fetched automatically when the tab is opened
+
 window.onmessage = (event) => {
   const message = event.data.pluginMessage;
   if (message?.type === 'notify') {
     statusEl.textContent = message.message;
+  }
+  if (message?.type === 'saved-api-key') {
+    if (openaiKeyInput && message.apiKey) {
+      openaiKeyInput.value = message.apiKey;
+    }
+  }
+  if (message?.type === 'text-layers-response') {
+    if (message.error) {
+      textLayersStatusEl.textContent = message.error;
+    } else if (message.layers && message.layers.length > 0) {
+      const list = document.createElement('div');
+      list.style.cssText = 'border: 1px solid #ddd; border-radius: 4px; max-height: 400px; overflow-y: auto;';
+      
+      message.layers.forEach((layer, index) => {
+        const item = document.createElement('div');
+        item.style.cssText = 'padding: 8px 12px; border-bottom: 1px solid #eee; font-size: 13px; line-height: 1.4; word-break: break-word;';
+        if (index === message.layers.length - 1) {
+          item.style.borderBottom = 'none';
+        }
+        
+        const name = document.createElement('strong');
+        name.textContent = layer.name;
+        name.style.display = 'block';
+        name.style.marginBottom = '4px';
+        name.style.color = '#333';
+        
+        const text = document.createElement('div');
+        text.textContent = layer.text;
+        text.style.color = '#666';
+        text.style.fontSize = '12px';
+        
+        item.appendChild(name);
+        item.appendChild(text);
+        list.appendChild(item);
+      });
+      
+      textLayersListEl.appendChild(list);
+    } else {
+      textLayersStatusEl.textContent = 'No text layers found in the selected frame.';
+    }
   }
 };
 </script>

@@ -6,24 +6,45 @@
 // You can access browser APIs in the <script> tag inside "ui.html" which has a
 // full browser environment (See https://www.figma.com/plugin-docs/how-plugins-run).
 
-// This shows the HTML page in "ui.html".
-figma.showUI(__html__);
+// This shows the HTML page in "ui.html". Set a fixed height for the plugin UI.
+figma.showUI(__html__, { height: 500 });
 
 type CreateShapesMessage = {
   type: 'create-shapes';
   org?: 'phonepe' | 'indus';
+  apiKey?: string;
 };
 
 type CancelMessage = {
   type: 'cancel';
 };
 
-type PluginMessage = CreateShapesMessage | CancelMessage;
+type GetTextLayersMessage = {
+  type: 'get-text-layers';
+};
+
+type RequestApiKeyMessage = {
+  type: 'request-api-key';
+};
+
+type SaveApiKeyMessage = {
+  type: 'save-api-key';
+  apiKey?: string;
+};
+
+type PluginMessage = CreateShapesMessage | CancelMessage | GetTextLayersMessage | RequestApiKeyMessage | SaveApiKeyMessage;
 
 const CLONE_COUNT: number = 2;
 const OPENAI_API_KEY = '';
 const OPENAI_COMPLETIONS_URL = 'https://api.openai.com/v1/chat/completions';
 const OPENAI_MODEL = 'gpt-4o-mini';
+
+// Load any previously saved API key from clientStorage so plugin side can use it
+figma.clientStorage.getAsync('openai_api_key').then((k) => {
+  if (k) {
+    OPENAI_API_KEY = k as string;
+  }
+}).catch(() => {});
 
 // Import context files using raw-loader
 import contextPhonePe from './context_phonepe.md';
@@ -63,6 +84,27 @@ function createSplitArrowNode(): SceneNode {
   node.rotation = 180; // Rotate 180 degrees
   node.resize(190,190);
   return node;
+}
+
+function getAllTextLayersInFrame(frame: FrameNode): Array<{name: string; text: string}> {
+  const textLayers: Array<{name: string; text: string}> = [];
+  
+  function traverse(node: BaseNode) {
+    if (node.type === 'TEXT') {
+      textLayers.push({
+        name: node.name,
+        text: node.characters,
+      });
+    }
+    if ('children' in node) {
+      for (const child of (node as BaseNode & ChildrenMixin).children) {
+        traverse(child);
+      }
+    }
+  }
+  
+  traverse(frame);
+  return textLayers;
 }
 
 async function generateCopyWithLLM(params: {
@@ -180,9 +222,83 @@ figma.ui.onmessage =  async (msg: PluginMessage) => {
     return;
   }
 
+  // UI requests the stored API key (localStorage is not available inside data: URLs)
+  if (msg.type === 'request-api-key') {
+    figma.ui.postMessage({ type: 'saved-api-key', apiKey: OPENAI_API_KEY || '' });
+    return;
+  }
+
+  // UI asks plugin to save the API key to clientStorage
+  if (msg.type === 'save-api-key') {
+    if (msg.apiKey) {
+      OPENAI_API_KEY = msg.apiKey;
+      try {
+        await figma.clientStorage.setAsync('openai_api_key', msg.apiKey);
+      } catch (e) {
+        // ignore
+      }
+    }
+    return;
+  }
+
+  if (msg.type === 'get-text-layers') {
+    // Attempt to find a top-level screen frame automatically.
+    const selection = figma.currentPage.selection;
+
+    const findTopLevelFrame = (startNode?: BaseNode | null): FrameNode | null => {
+      if (startNode) {
+        let screenFrame: FrameNode | null = null;
+        let current: BaseNode | null = startNode;
+        while (current) {
+          if (current.type === 'FRAME') {
+            screenFrame = current as FrameNode;
+          }
+          const parent: BaseNode | null = current.parent;
+          if (!parent || parent.type === 'PAGE' || parent.type === 'SECTION') {
+            break;
+          }
+          current = parent;
+        }
+        if (screenFrame && screenFrame.parent && (screenFrame.parent.type === 'PAGE' || screenFrame.parent.type === 'SECTION')) {
+          return screenFrame;
+        }
+      }
+
+      // Fallback: find the first top-level frame on the current page
+      for (const child of figma.currentPage.children) {
+        if (child.type === 'FRAME' && child.parent && (child.parent.type === 'PAGE' || child.parent.type === 'SECTION')) {
+          return child as FrameNode;
+        }
+      }
+
+      return null;
+    };
+
+    const startNode = selection.length > 0 ? selection[0] : null;
+    const topFrame = findTopLevelFrame(startNode);
+
+    if (!topFrame) {
+      figma.ui.postMessage({ type: 'text-layers-response', error: 'Could not find a top-level frame on the current page.' });
+      return;
+    }
+
+    const textLayers = getAllTextLayersInFrame(topFrame);
+    figma.ui.postMessage({ type: 'text-layers-response', layers: textLayers });
+    return;
+  }
+
   // One way of distinguishing between different types of messages sent from
   // your HTML page is to use an object with a "type" property like this.
   if (msg.type === 'create-shapes') {
+    // If the UI provided an API key, persist it and use it for this session
+    if ('apiKey' in msg && msg.apiKey) {
+      OPENAI_API_KEY = msg.apiKey;
+      try {
+        await figma.clientStorage.setAsync('openai_api_key', msg.apiKey);
+      } catch (e) {
+        // ignore persistence errors
+      }
+    }
     const selection = figma.currentPage.selection;
 
     if (selection.length !== 1) {
